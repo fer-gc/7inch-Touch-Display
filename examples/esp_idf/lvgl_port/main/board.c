@@ -1,4 +1,5 @@
 #include "board.h"
+#include "backlight.h"
 #include "driver/i2c_master.h"
 #include "esp_lcd_io_i2c.h"
 #include "hal/lcd_types.h"
@@ -19,11 +20,6 @@ esp_err_t app_lcd_init(void)
     esp_err_t ret = ESP_OK;
 
     ESP_LOGI(TAG, "Initialize RGB panel");
-    gpio_config_t bk_gpio_config = {
-        .mode = GPIO_MODE_OUTPUT,
-        .pin_bit_mask = 1ULL << GPIO_LCD_BL,
-    };
-    ESP_ERROR_CHECK(gpio_config(&bk_gpio_config));
 
     esp_lcd_rgb_panel_config_t panel_conf = {
         .clk_src = LCD_CLK_SRC_DEFAULT,
@@ -78,8 +74,8 @@ esp_err_t app_lcd_init(void)
     ESP_GOTO_ON_ERROR(esp_lcd_new_rgb_panel(&panel_conf, &lcd_panel), err, TAG, "RGB init failed");
     ESP_GOTO_ON_ERROR(esp_lcd_panel_init(lcd_panel), err, TAG, "LCD init failed");
 
-    ESP_LOGI(TAG, "Turn on LCD backlight");
-    gpio_set_level(GPIO_LCD_BL, 1);
+    ESP_LOGI(TAG, "Initialize PWM backlight");
+    ESP_ERROR_CHECK(backlight_init());
 
     return ret;
 
@@ -114,10 +110,11 @@ esp_err_t app_touch_init(void)
             .reset = 0,
             .interrupt = 0,
         },
+        /* Match 180° panel mirrors (below) */
         .flags = {
             .swap_xy = 0,
-            .mirror_x = 0,
-            .mirror_y = 0,
+            .mirror_x = 1,
+            .mirror_y = 1,
         },
     };
 
@@ -136,9 +133,9 @@ esp_err_t app_touch_init(void)
 esp_err_t app_lvgl_init(void)
 {
     const lvgl_port_cfg_t lvgl_cfg = {
-        .task_priority = 4,
+        .task_priority = 5,
         .task_stack = 6144 * 2,
-        .task_affinity = -1,
+        .task_affinity = 1, /* keep UI off WiFi/TCPIP on core 0 */
         .task_max_sleep_ms = 500,
         .timer_period_ms = 5,
     };
@@ -159,18 +156,24 @@ esp_err_t app_lvgl_init(void)
 #if LVGL_VERSION_MAJOR >= 9
         .color_format = LV_COLOR_FORMAT_RGB565,
 #endif
+        /* 180° via panel mirror (applied at ROTATION_0). Avoid set_rotation:
+         * with RGB full-refresh it can hang the main task (white screen). */
         .rotation = {
             .swap_xy = false,
-            .mirror_x = false,
-            .mirror_y = false,
+            .mirror_x = true,
+            .mirror_y = true,
         },
         .flags = {
             .buff_dma = false,
-            .buff_spiram = false,
+            .buff_spiram = true,
+            .sw_rotate = false,
 #if EXAMPLE_LCD_LVGL_FULL_REFRESH
             .full_refresh = true,
 #elif EXAMPLE_LCD_LVGL_DIRECT_MODE
             .direct_mode = true,
+#else
+            .full_refresh = false,
+            .direct_mode = false,
 #endif
 #if LVGL_VERSION_MAJOR >= 9
             .swap_bytes = false,
@@ -184,11 +187,8 @@ esp_err_t app_lvgl_init(void)
 #else
             .bb_mode = false,
 #endif
-#if EXAMPLE_LCD_LVGL_AVOID_TEAR
-            .avoid_tearing = true,
-#else
+            /* false: draw_bitmap applies 180° panel mirror on dirty strips only */
             .avoid_tearing = false,
-#endif
         },
     };
     lvgl_disp = lvgl_port_add_disp_rgb(&disp_cfg, &rgb_cfg);

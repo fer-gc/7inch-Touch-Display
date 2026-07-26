@@ -25,13 +25,15 @@ extern "C" {
 #define EXAMPLE_LCD_V_RES   (480)
 
 
-/* LCD settings */
-#define EXAMPLE_LCD_LVGL_FULL_REFRESH           (1)
+/* LCD settings
+ * Partial refresh (FULL_REFRESH=0) is much cheaper than full-frame copies when
+ * panel mirror (180°) forces avoid_tearing=false. */
+#define EXAMPLE_LCD_LVGL_FULL_REFRESH           (0)
 #define EXAMPLE_LCD_LVGL_DIRECT_MODE            (0)
-#define EXAMPLE_LCD_LVGL_AVOID_TEAR             (1)
+#define EXAMPLE_LCD_LVGL_AVOID_TEAR             (0)
 #define EXAMPLE_LCD_RGB_BOUNCE_BUFFER_MODE      (1)
 #define EXAMPLE_LCD_DRAW_BUFF_DOUBLE            (1)
-#define EXAMPLE_LCD_DRAW_BUFF_HEIGHT            (100)
+#define EXAMPLE_LCD_DRAW_BUFF_HEIGHT            (40)
 #define EXAMPLE_LCD_RGB_BUFFER_NUMS             (2)
 #define EXAMPLE_LCD_RGB_BOUNCE_BUFFER_HEIGHT    (10)
 

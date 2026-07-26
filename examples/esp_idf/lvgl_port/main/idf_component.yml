@@ -9,6 +9,7 @@ dependencies:
   # button removed: unused here and breaks on ESP-IDF 6 (driver/gpio split)
   idf:
     version: ">=4.1.0"
+  espressif/cjson: "^1.7.19"
   # # Put list of dependencies here
   # # For components maintained by Espressif:
   # component: "~1.0.0"
