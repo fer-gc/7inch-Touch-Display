@@ -124,7 +124,7 @@ idf_component_register(
         # "src/draw/sw/arm2d"
         "src/draw/sw/blend"
         # "src/draw/sw/blend/arm2d"
-        "src/draw/sw/blend/neon"
+        # "src/draw/sw/blend/neon"  # ARM only; breaks Xtensa/ESP32-S3
         # "src/draw/nxp"
         "src/draw/nxp/pxp"
         "src/draw/nxp/vglite"

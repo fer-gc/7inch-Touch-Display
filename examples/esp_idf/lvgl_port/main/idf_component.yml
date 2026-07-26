@@ -6,7 +6,7 @@ dependencies:
   # espressif/esp_lvgl_port: "^2.3.1"
   # lvgl/lvgl: "^9.1.0"
   ## Required IDF version
-  espressif/button: "^3.3.1"
+  # button removed: unused here and breaks on ESP-IDF 6 (driver/gpio split)
   idf:
     version: ">=4.1.0"
   # # Put list of dependencies here

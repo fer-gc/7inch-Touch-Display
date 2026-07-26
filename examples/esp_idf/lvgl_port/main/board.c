@@ -1,8 +1,14 @@
 #include "board.h"
+#include "driver/i2c_master.h"
+#include "esp_lcd_io_i2c.h"
+#include "hal/lcd_types.h"
+
 static const char *TAG = "board";
+
 /* LCD IO and panel */
 static esp_lcd_panel_handle_t lcd_panel = NULL;
 static esp_lcd_touch_handle_t touch_handle = NULL;
+static i2c_master_bus_handle_t i2c_bus = NULL;
 
 /* LVGL display and touch */
 static lv_display_t *lvgl_disp = NULL;
@@ -12,18 +18,18 @@ esp_err_t app_lcd_init(void)
 {
     esp_err_t ret = ESP_OK;
 
-    /* LCD initialization */
     ESP_LOGI(TAG, "Initialize RGB panel");
-	gpio_config_t bk_gpio_config = {
+    gpio_config_t bk_gpio_config = {
         .mode = GPIO_MODE_OUTPUT,
-        .pin_bit_mask = 1ULL << GPIO_LCD_BL};
+        .pin_bit_mask = 1ULL << GPIO_LCD_BL,
+    };
     ESP_ERROR_CHECK(gpio_config(&bk_gpio_config));
 
     esp_lcd_rgb_panel_config_t panel_conf = {
-        .clk_src = LCD_CLK_SRC_PLL160M,
-        .psram_trans_align = 64,
+        .clk_src = LCD_CLK_SRC_DEFAULT,
+        .dma_burst_size = 64,
         .data_width = 16,
-        .bits_per_pixel = 16,
+        .in_color_format = LCD_COLOR_FMT_RGB565,
         .de_gpio_num = EXAMPLE_LCD_GPIO_DE,
         .pclk_gpio_num = EXAMPLE_LCD_GPIO_PCLK,
         .vsync_gpio_num = EXAMPLE_LCD_GPIO_VSYNC,
@@ -47,8 +53,23 @@ esp_err_t app_lcd_init(void)
             EXAMPLE_LCD_GPIO_DATA14,
             EXAMPLE_LCD_GPIO_DATA15,
         },
-        .timings = EXAMPLE_LCD_PANEL_35HZ_RGB_TIMING(),
-        .flags.fb_in_psram = 1,
+        .timings = {
+            .pclk_hz = 15 * 1000 * 1000,
+            .h_res = EXAMPLE_LCD_H_RES,
+            .v_res = EXAMPLE_LCD_V_RES,
+            .hsync_pulse_width = 48,
+            .hsync_back_porch = 40,
+            .hsync_front_porch = 88,
+            .vsync_pulse_width = 6,
+            .vsync_back_porch = 26,
+            .vsync_front_porch = 30,
+            .flags = {
+                .pclk_active_neg = true,
+            },
+        },
+        .flags = {
+            .fb_in_psram = 1,
+        },
         .num_fbs = EXAMPLE_LCD_RGB_BUFFER_NUMS,
 #if EXAMPLE_LCD_RGB_BOUNCE_BUFFER_MODE
         .bounce_buffer_size_px = EXAMPLE_LCD_H_RES * EXAMPLE_LCD_RGB_BOUNCE_BUFFER_HEIGHT,
@@ -57,38 +78,38 @@ esp_err_t app_lcd_init(void)
     ESP_GOTO_ON_ERROR(esp_lcd_new_rgb_panel(&panel_conf, &lcd_panel), err, TAG, "RGB init failed");
     ESP_GOTO_ON_ERROR(esp_lcd_panel_init(lcd_panel), err, TAG, "LCD init failed");
 
-	ESP_LOGI(TAG, "Turn on LCD backlight");
+    ESP_LOGI(TAG, "Turn on LCD backlight");
     gpio_set_level(GPIO_LCD_BL, 1);
-    
+
     return ret;
 
 err:
     if (lcd_panel) {
         esp_lcd_panel_del(lcd_panel);
+        lcd_panel = NULL;
     }
     return ret;
 }
 
 esp_err_t app_touch_init(void)
 {
-    /* Initilize I2C */
-    const i2c_config_t i2c_conf = {
-        .mode = I2C_MODE_MASTER,
-        .sda_io_num = EXAMPLE_TOUCH_I2C_SDA,
-        .sda_pullup_en = GPIO_PULLUP_ENABLE,
+    const i2c_master_bus_config_t i2c_bus_cfg = {
+        .clk_source = I2C_CLK_SRC_DEFAULT,
+        .i2c_port = EXAMPLE_TOUCH_I2C_NUM,
         .scl_io_num = EXAMPLE_TOUCH_I2C_SCL,
-        .scl_pullup_en = GPIO_PULLUP_ENABLE,
-        .master.clk_speed = EXAMPLE_TOUCH_I2C_CLK_HZ
+        .sda_io_num = EXAMPLE_TOUCH_I2C_SDA,
+        .glitch_ignore_cnt = 7,
+        .flags = {
+            .enable_internal_pullup = true,
+        },
     };
-    ESP_RETURN_ON_ERROR(i2c_param_config(EXAMPLE_TOUCH_I2C_NUM, &i2c_conf), TAG, "I2C configuration failed");
-    ESP_RETURN_ON_ERROR(i2c_driver_install(EXAMPLE_TOUCH_I2C_NUM, i2c_conf.mode, 0, 0, 0), TAG, "I2C initialization failed");
+    ESP_RETURN_ON_ERROR(i2c_new_master_bus(&i2c_bus_cfg, &i2c_bus), TAG, "I2C bus init failed");
 
-    /* Initialize touch HW */
     const esp_lcd_touch_config_t tp_cfg = {
         .x_max = EXAMPLE_LCD_H_RES,
         .y_max = EXAMPLE_LCD_V_RES,
-        .rst_gpio_num = -1,//GPIO_I2C_RST
-        .int_gpio_num = -1,//GPIO_I2C_INT,
+        .rst_gpio_num = -1,
+        .int_gpio_num = -1,
         .levels = {
             .reset = 0,
             .interrupt = 0,
@@ -99,28 +120,27 @@ esp_err_t app_touch_init(void)
             .mirror_y = 0,
         },
     };
+
     esp_lcd_panel_io_handle_t tp_io_handle = NULL;
-    
-    /*touch_FT5x06*/
-    // const esp_lcd_panel_io_i2c_config_t tp_io_config = ESP_LCD_TOUCH_IO_I2C_FT5x06_CONFIG();
-    /*touch_GT911*/
-    // const esp_lcd_panel_io_i2c_config_t tp_io_config = ESP_LCD_TOUCH_IO_I2C_CST816S_CONFIG();
-    const esp_lcd_panel_io_i2c_config_t tp_io_config = ESP_LCD_TOUCH_IO_I2C_GT911_CONFIG();
-    ESP_RETURN_ON_ERROR(esp_lcd_new_panel_io_i2c((esp_lcd_i2c_bus_handle_t)EXAMPLE_TOUCH_I2C_NUM, &tp_io_config, &tp_io_handle), TAG, "");
-    // return esp_lcd_touch_new_i2c_ft5x06(tp_io_handle, &tp_cfg, &touch_handle);
-    // return esp_lcd_touch_new_i2c_cst816s(tp_io_handle, &tp_cfg, &touch_handle);
+    esp_lcd_panel_io_i2c_config_t tp_io_config = ESP_LCD_TOUCH_IO_I2C_GT911_CONFIG();
+    tp_io_config.scl_speed_hz = EXAMPLE_TOUCH_I2C_CLK_HZ;
+
+    ESP_RETURN_ON_ERROR(
+        esp_lcd_new_panel_io_i2c(i2c_bus, &tp_io_config, &tp_io_handle),
+        TAG,
+        "Touch panel IO init failed");
+
     return esp_lcd_touch_new_i2c_gt911(tp_io_handle, &tp_cfg, &touch_handle);
 }
 
 esp_err_t app_lvgl_init(void)
 {
-    /* Initialize LVGL */
     const lvgl_port_cfg_t lvgl_cfg = {
-        .task_priority = 4,         /* LVGL task priority */
-        .task_stack = 6144*2,         /* LVGL task stack size */
-        .task_affinity = -1,        /* LVGL task pinned to core (-1 is no affinity) */
-        .task_max_sleep_ms = 500,   /* Maximum sleep in LVGL task */
-        .timer_period_ms = 5        /* LVGL timer tick period in ms */
+        .task_priority = 4,
+        .task_stack = 6144 * 2,
+        .task_affinity = -1,
+        .task_max_sleep_ms = 500,
+        .timer_period_ms = 5,
     };
     ESP_RETURN_ON_ERROR(lvgl_port_init(&lvgl_cfg), TAG, "LVGL port initialization failed");
 
@@ -129,7 +149,6 @@ esp_err_t app_lvgl_init(void)
     buff_size = EXAMPLE_LCD_H_RES * EXAMPLE_LCD_V_RES;
 #endif
 
-    /* Add LCD screen */
     const lvgl_port_display_cfg_t disp_cfg = {
         .panel_handle = lcd_panel,
         .buffer_size = buff_size,
@@ -156,7 +175,7 @@ esp_err_t app_lvgl_init(void)
 #if LVGL_VERSION_MAJOR >= 9
             .swap_bytes = false,
 #endif
-        }
+        },
     };
     const lvgl_port_display_rgb_cfg_t rgb_cfg = {
         .flags = {
@@ -170,12 +189,11 @@ esp_err_t app_lvgl_init(void)
 #else
             .avoid_tearing = false,
 #endif
-        }
+        },
     };
     lvgl_disp = lvgl_port_add_disp_rgb(&disp_cfg, &rgb_cfg);
-    
-#if VIEWE_7_TP 
-    /* Add touch input (for selected screen) */
+
+#if VIEWE_7_TP
     const lvgl_port_touch_cfg_t touch_cfg = {
         .disp = lvgl_disp,
         .handle = touch_handle,

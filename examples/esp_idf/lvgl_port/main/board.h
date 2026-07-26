@@ -5,7 +5,7 @@
 #include "esp_err.h"
 #include "esp_log.h"
 #include "esp_check.h"
-#include "driver/i2c.h"
+#include "driver/gpio.h"
 #include "esp_lcd_panel_io.h"
 #include "esp_lcd_panel_ops.h"
 #include "esp_lcd_panel_rgb.h"
@@ -13,9 +13,11 @@
 
 #include "lvgl.h"
 #include "lv_demos.h"
-#include "esp_lcd_touch_ft5x06.h"
 #include "esp_lcd_touch_gt911.h"
-#include "esp_lcd_touch_cst816s.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
 
 /* LCD size */
 #define VIEWE_7_TP          (1)
