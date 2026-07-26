@@ -1,0 +1,18 @@
+# ESP-IDF build output
+build/
+**/build/
+
+# Component Manager (dependencies.lock is versioned)
+managed_components/
+**/managed_components/
+
+# Regenerated / local SDK config backups
+sdkconfig.old
+**/sdkconfig.old
+
+# Local IDE paths and serial port
+**/.vscode/settings.json
+
+# Firmware dumps (keep the official release binary)
+firmware/*.bin
+!firmware/7inch_porting_lvgl.bin
